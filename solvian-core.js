@@ -231,6 +231,46 @@
     });
   }
 
+  // --- Linha em branco entre parágrafos --------------------------------------------------------
+  // Itens de uma lista e células de uma tabela contam como um só bloco (sem linhas entre eles).
+  function unidade(b, body) {
+    var u = b;
+    for (var e = b.parentElement; e && e !== body; e = e.parentElement) {
+      var t = e.tagName.toLowerCase();
+      if (t === 'ul' || t === 'ol' || t === 'table') u = e;
+    }
+    return u;
+  }
+
+  function linhaEmBranco(doc) {
+    var p = doc.createElement('p');
+    estilo(p, 'margin', '0');
+    estilo(p, 'font-family', CFG.fontStack);
+    estilo(p, 'font-size', CFG.fontSizePt + 'pt');
+    estilo(p, 'color', CFG.corTexto);
+    p.innerHTML = '&nbsp;';
+    return p;
+  }
+
+  // Exatamente uma linha em branco entre blocos do texto novo. As linhas em branco que a pessoa
+  // já tinha entre parágrafos são substituídas; as do início e do fim do texto ficam como estão.
+  function espacarParagrafos(doc, fronteira) {
+    var seq = [];
+    folhasNovas(doc, fronteira).forEach(function (b) {
+      var u = unidade(b, doc.body);
+      var ult = seq[seq.length - 1];
+      if (ult && ult.el === u) { if (temTexto(b)) ult.vazio = false; return; }
+      if (ult && ult.el.contains(u)) return;
+      seq.push({ el: u, vazio: u === b && !temTexto(b) });
+    });
+    var ini = -1, fim = -1;
+    for (var i = 0; i < seq.length; i++) if (!seq[i].vazio) { if (ini < 0) ini = i; fim = i; }
+    for (var j = ini + 1; j <= fim; j++) {
+      if (seq[j].vazio) seq[j].el.parentNode.removeChild(seq[j].el);
+      else seq[j].el.parentNode.insertBefore(linhaEmBranco(doc), seq[j].el);
+    }
+  }
+
   function removerDespedida(blocos) {
     var u = ultimoComTexto(blocos);
     if (!u) return false;
@@ -269,10 +309,15 @@
 
     var res = { historicoDetetado: !!fronteira, assinaturaInserida: false, despedidaRemovida: false };
 
-    // 4) assinatura (só se ainda não estiver no texto novo)
-    if (sigHtml && !jaTem) {
-      var blocos = folhasNovas(doc, fronteira);
-      res.despedidaRemovida = removerDespedida(blocos);
+    // 4) despedida (só quando se vai pôr a assinatura, que já a tem)
+    var poeAssinatura = !!sigHtml && !jaTem;
+    if (poeAssinatura) res.despedidaRemovida = removerDespedida(folhasNovas(doc, fronteira));
+
+    // 5) uma linha em branco entre parágrafos
+    espacarParagrafos(doc, fronteira);
+
+    // 6) assinatura (só se ainda não estiver no texto novo)
+    if (poeAssinatura) {
       var ult = ultimoComTexto(folhasNovas(doc, fronteira));
       var ins = '<div><br></div><div data-solvian-sig="1">' + sigHtml + '</div>';
       if (ult) ult.insertAdjacentHTML('afterend', ins);
