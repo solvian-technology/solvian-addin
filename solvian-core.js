@@ -63,6 +63,44 @@
     return !!el.closest('[data-solvian-sig]');
   }
 
+  // Marca com data-solvian-sig a assinatura que não a tenha: a que o próprio Outlook insere
+  // (assinatura manual) ou a nossa, se o Outlook tiver retirado o atributo ao guardar o rascunho.
+  // Sem isto, a formatação do corpo punha a assinatura toda a 10pt.
+  var MAX_TEXTO_ASSINATURA = 800;
+  function marcarAssinaturas(doc, fronteira) {
+    var novo = function (e) { return !fronteira || (antes(e, fronteira) && !e.contains(fronteira)); };
+    var marcar = function (e) { if (!dentroDeAssinatura(e)) e.setAttribute('data-solvian-sig', '1'); };
+
+    // contentores de assinatura do Outlook na web / Outlook novo
+    var ids = doc.body.querySelectorAll('[id]');
+    for (var i = 0; i < ids.length; i++) {
+      if (/^(x_)?signature$/i.test(ids[i].id) && novo(ids[i]) && texto(ids[i]).indexOf(CFG.sigMarker) >= 0) marcar(ids[i]);
+    }
+
+    // a tabela mais exterior (de tamanho de assinatura) que contém o marcador
+    var tabelas = doc.body.querySelectorAll('table');
+    for (var j = 0; j < tabelas.length; j++) {
+      var t = tabelas[j];
+      if (dentroDeAssinatura(t) || !novo(t) || texto(t).indexOf(CFG.sigMarker) < 0) continue;
+      var raiz = t;
+      for (var a = t.parentElement ? t.parentElement.closest('table') : null; a; a = a.parentElement ? a.parentElement.closest('table') : null) {
+        if (limpar(texto(a)).length <= MAX_TEXTO_ASSINATURA) raiz = a;
+      }
+      if (limpar(texto(raiz)).length > MAX_TEXTO_ASSINATURA) continue;
+      marcar(raiz);
+      // "Com os melhores cumprimentos," logo antes da tabela faz parte da assinatura
+      var ant = raiz.previousElementSibling;
+      while (ant && !temTexto(ant)) ant = ant.previousElementSibling;
+      if (ant && eDespedida(ant)) marcar(ant);
+    }
+  }
+
+  function eDespedida(b) {
+    var t = limpar(texto(b)).toLowerCase();
+    for (var i = 0; i < CFG.despedidas.length; i++) if (t.indexOf(CFG.despedidas[i]) === 0) return true;
+    return false;
+  }
+
   // --- Onde começa a mensagem citada ------------------------------------------------------
   function confirmaCabecalho(b) {
     if (RE_CAMPO_SEGUINTE.test(texto(b))) return true;
@@ -273,18 +311,16 @@
 
   function removerDespedida(blocos) {
     var u = ultimoComTexto(blocos);
-    if (!u) return false;
-    var t = limpar(texto(u)).toLowerCase();
-    for (var i = 0; i < CFG.despedidas.length; i++) {
-      if (t.indexOf(CFG.despedidas[i]) === 0) { u.parentNode.removeChild(u); return true; }
-    }
-    return false;
+    if (!u || !eDespedida(u)) return false;
+    u.parentNode.removeChild(u);
+    return true;
   }
 
   // --- API ---------------------------------------------------------------------------------
   function analisar(html, DP) {
     var doc = new DP().parseFromString(html, 'text/html');
     var f = encontrarFronteira(doc);
+    marcarAssinaturas(doc, f);
     return {
       historicoDetetado: !!f,
       jaTemAssinatura: textoNovo(doc, f).indexOf(CFG.sigMarker) >= 0
@@ -300,6 +336,7 @@
   function transformar(html, sigHtml, DP) {
     var doc = new DP().parseFromString(html, 'text/html');
     var fronteira = encontrarFronteira(doc);
+    marcarAssinaturas(doc, fronteira);
     var jaTem = textoNovo(doc, fronteira).indexOf(CFG.sigMarker) >= 0;
 
     // 1) letra, cor, espaçamento; 2) títulos; 3) setas
